@@ -53,7 +53,7 @@ Built with **Laravel 13**, **MySQL/MariaDB**, **Blade + Bootstrap 5**, and **Pus
 | Realtime | Pusher Channels + Laravel Echo + pusher-js |
 | Maps | OpenStreetMap + Leaflet (OSRM optional for routing) |
 | Charts | Chart.js |
-| Tests | PHPUnit 12 (55 feature tests) |
+| Tests | PHPUnit 12 (85 feature tests) |
 
 Frontend assets (Bootstrap, Leaflet, Pusher, Chart.js, Google Fonts) are loaded from CDNs, so there is no `npm install` or `npm run build` step.
 
@@ -176,11 +176,136 @@ php artisan queue:work --tries=3
 
 ---
 
+## REST API (for a future mobile app / SPA)
+
+A versioned JSON API lives alongside the Blade admin panel and customer web UI, sharing the **same models, services and database** — one install, one `composer install`, one database. It is served at `/api/v1/*`.
+
+Authentication is a simple, dependency-free **bearer token** stored in the `users.api_token` column. Send it as `Authorization: Bearer <token>` (or `?api_token=`). Register or log in to receive a token.
+
+All responses use a consistent envelope:
+
+```json
+{ "success": true, "message": "OK", "data": { } }
+```
+
+Paginated endpoints return `data` plus `meta` (`current_page`, `last_page`, `per_page`, `total`).
+
+### Endpoints
+
+| Method | Endpoint | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/auth/register` | — | Create account, returns `api_token` |
+| POST | `/api/v1/auth/login` | — | Log in, returns `api_token` |
+| GET | `/api/v1/auth/me` | token | Current user |
+| POST | `/api/v1/auth/logout` | token | Revoke the current token |
+| GET | `/api/v1/providers` | — | Nearby verified providers (`?lat=&lng=&type=`) |
+| GET | `/api/v1/providers/{provider}` | — | Provider detail + upcoming menus |
+| GET | `/api/v1/menus` | — | Published menus (`?provider_id=&meal_period=`) |
+| GET | `/api/v1/menus/{menu}` | — | Menu detail with items |
+| GET | `/api/v1/subscription-plans` | — | Active subscription plans |
+| GET | `/api/v1/faqs` | — | Public FAQ categories |
+| GET | `/api/v1/customer/profile` | token | Customer profile + saved addresses |
+| PUT | `/api/v1/customer/profile` | token | Update name / phone / dietary preferences |
+| GET/POST | `/api/v1/customer/addresses` | token | List / add delivery addresses |
+| PUT/DELETE | `/api/v1/customer/addresses/{address}` | token | Edit / remove an address |
+| POST | `/api/v1/customer/addresses/{address}/default` | token | Make an address the default |
+| GET | `/api/v1/customer/orders` | token | Customer's orders (paginated) |
+| POST | `/api/v1/customer/orders` | token | Place an order (totals computed server-side) |
+| GET | `/api/v1/customer/orders/{order}` | token | Order detail + timeline |
+| POST | `/api/v1/customer/orders/{order}/cancel` | token | Cancel an eligible order |
+| GET | `/api/v1/customer/orders/{order}/tracking` | token | Live tracking payload |
+| GET/POST | `/api/v1/customer/subscriptions` | token | List / create subscriptions |
+| GET | `/api/v1/customer/subscriptions/{subscription}` | token | Subscription detail + meals |
+| POST | `/api/v1/customer/subscriptions/{subscription}/pause` | token | Pause meals in a date range |
+| POST | `/api/v1/customer/subscriptions/{subscription}/resume` | token | Resume a paused subscription |
+| POST | `/api/v1/customer/subscriptions/{subscription}/cancel` | token | Cancel a subscription |
+| POST | `/api/v1/customer/subscriptions/meals/{meal}/skip` | token | Skip a single scheduled meal |
+| GET/POST | `/api/v1/customer/support` | token | List / open support tickets |
+| GET | `/api/v1/customer/support/{ticket}` | token | Ticket thread |
+| POST | `/api/v1/customer/support/{ticket}/reply` | token | Reply to a ticket |
+| GET | `/api/v1/delivery/assignments` | token | Delivery partner's assignments |
+| POST | `/api/v1/delivery/assignments/{assignment}/accept` | token | Accept an offer |
+| POST | `/api/v1/delivery/assignments/{assignment}/pickup` | token | Confirm pickup |
+| POST | `/api/v1/delivery/assignments/{assignment}/complete` | token | Complete delivery |
+| POST | `/api/v1/delivery/assignments/{assignment}/location` | token | Push GPS coordinates |
+| GET | `/api/v1/delivery/earnings` | token | Earnings summary |
+
+### Provider endpoints (home cook / restaurant)
+
+All require `api.role:cook,restaurant`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/provider/dashboard` | KPIs: earnings, pending orders, chart |
+| GET/PUT | `/api/v1/provider/profile` | View / update kitchen or restaurant profile |
+| GET/POST | `/api/v1/provider/menus` | List / create daily menus |
+| GET/PUT | `/api/v1/provider/menus/{menu}` | View / update a menu |
+| POST | `/api/v1/provider/menus/{menu}/publish` | Toggle publish |
+| POST | `/api/v1/provider/menus/{menu}/items` | Add a dish |
+| DELETE | `/api/v1/provider/menus/{menu}/items/{item}` | Remove a dish |
+| GET | `/api/v1/provider/orders` | Orders (`?status=active|completed|cancelled`) |
+| GET | `/api/v1/provider/orders/{order}` | Order detail |
+| POST | `/api/v1/provider/orders/{order}/{accept,preparing,ready,reject,cancel}` | Advance the order |
+| GET | `/api/v1/provider/food-requests` | Assigned + open advance requests |
+| POST | `/api/v1/provider/food-requests/{foodRequest}/{accept,propose,reject}` | Respond to a request |
+| GET | `/api/v1/provider/earnings` | Earnings ledger, chart, settlements |
+| GET/POST | `/api/v1/provider/leaves` | Cook leave requests (cook only) |
+
+### Admin endpoints
+
+All require `api.role:admin`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/admin/dashboard` | Platform KPIs, chart, top providers |
+| GET | `/api/v1/admin/users` · `/users/{user}` | List / inspect users |
+| PATCH | `/api/v1/admin/users/{user}/status` | Set active / pending / suspended |
+| GET | `/api/v1/admin/providers` | List providers (`?verified=pending|verified`) |
+| POST | `/api/v1/admin/providers/{user}/verify` | Toggle provider verification |
+| GET | `/api/v1/admin/orders` · `/orders/{order}` | Monitor orders |
+| POST | `/api/v1/admin/orders/{order}/assign` | Assign a delivery partner |
+| GET | `/api/v1/admin/payments` | List payments |
+| POST | `/api/v1/admin/payments/{payment}/verify` | Verify a UPI payment |
+| POST | `/api/v1/admin/payments/{payment}/refund` | Record a refund (compensating entry) |
+| GET | `/api/v1/admin/ledger` | Immutable financial ledger |
+| GET/POST | `/api/v1/admin/settlements` | List / create settlements |
+| POST | `/api/v1/admin/settlements/{settlement}/pay` | Mark settlement paid |
+| GET | `/api/v1/admin/subscriptions` | Subscription overview |
+| POST | `/api/v1/admin/subscriptions/generate-meals` | Generate due meals |
+| GET | `/api/v1/admin/leaves` | Cook leave queue |
+| POST | `/api/v1/admin/leaves/{leave}/{approve,reject,assign}` | Review / assign replacement |
+| GET | `/api/v1/admin/support` · `/{ticket}` | Support queue / thread |
+| POST | `/api/v1/admin/support/{ticket}/reply` | Reply to a ticket |
+| PATCH | `/api/v1/admin/support/{ticket}/status` | Update ticket status |
+| GET/POST/PUT/DELETE | `/api/v1/admin/faqs` (+ `/categories`) | Manage FAQs |
+| GET/PUT | `/api/v1/admin/settings` | Platform settings |
+
+Role guards return **403** when a token belongs to the wrong role, and **401** when no token is supplied.
+
+### Example
+
+```bash
+# 1. Register / log in
+curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"email":"ayesha@example.com","password":"password"}'
+
+# 2. Use the returned api_token
+curl -s http://localhost:8000/api/v1/customer/orders \
+  -H "Authorization: Bearer <api_token>" -H "Accept: application/json"
+```
+
+Ownership is enforced on every customer/delivery endpoint (403 on mismatch), and order totals are always recalculated on the server — client-supplied totals are ignored, exactly like the web checkout.
+
+---
+
 ## Tests
 
 ```bash
 php artisan test
 ```
+
+The suite has **85 feature tests** running against in-memory SQLite.
 
 The suite runs against in-memory SQLite and covers authentication/roles, cart rules, server-side order totals, service-radius enforcement, stock reservation, the status machine, delivery lifecycle, subscription meals/pause/skip, UPI verification, refund ledger entries, tracking authorization and review rules.
 

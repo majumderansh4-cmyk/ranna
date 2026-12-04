@@ -22,11 +22,13 @@ class User extends Authenticatable
         'role',
         'status',
         'avatar',
+        'api_token',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
+        'api_token',
     ];
 
     protected function casts(): array
